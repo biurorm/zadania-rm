@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 43;
+const WERSJA = 44;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -62,10 +62,11 @@ const WIDOKI = {
 };
 const ZAKLADKI = {
   // Gantt wyłączony dla wszystkich od v38 (08.11.2026, decyzja Rafała); kod htmlGantt zostaje, przywrócenie = dopisać 'gantt' do list
-  admin: ['panel', 'moje', 'wszystkie', 'listy', 'cykliczne', 'kredyty', 'zrobione'],
+  // Kredyty od v44 (19.11.2026) w osobnej aplikacji Kredyty RM (biurorm.github.io/kredyty-rm); kod htmlKredyty zostaje, nieosiągalny
+  admin: ['panel', 'moje', 'wszystkie', 'listy', 'cykliczne', 'zrobione'],
   asystentka: ['moje', 'cykliczne', 'zrobione'],
-  doradca: ['kredyty'],
-  agent: ['moje', 'cykliczne', 'kredyty', 'zrobione']
+  doradca: ['moje', 'zrobione'],
+  agent: ['moje', 'cykliczne', 'zrobione']
 };
 const IKONY_LIST = ['📋', '🎬', '💰', '📄', '🏠', '📞', '🛠️', '⭐', '🧾', '📸'];
 const KOLORY = ['#094d47', '#2563eb', '#c2410c', '#7c3aed', '#be185d', '#0891b2', '#65a30d', '#b45309'];
@@ -554,8 +555,8 @@ function karta(z, opcje = {}) {
   </div>`;
 }
 // ---------- PRZEKAZYWANIE ZADAŃ ----------
-// przekazuje menedżer (każde zadanie) albo autor zadania; doradca nie dostaje zadań, tylko kredyty
-const osobyDoZadan = () => ROLE_GRUPY.map(([r]) => aktywni().filter((p) => p.rola === r && r !== 'doradca')).flat();
+// przekazuje menedżer (każde zadanie) albo autor zadania; od v44 doradca też dostaje zadania (kredyty są w Kredyty RM)
+const osobyDoZadan = () => ROLE_GRUPY.map(([r]) => aktywni().filter((p) => p.rola === r)).flat();
 const mogePrzekazac = (z) => (jestemAdminem() || z.utworzyl === S.me.id) && osobyDoZadan().length > 1;
 const imieJa = (p) => (p.id === S.me.id ? p.imie + ' (ja)' : p.imie);
 function przekaz(id, kto) {
@@ -994,7 +995,7 @@ function htmlPanel() {
     const zad = moje.filter((z) => !naLiscieBezTerminu(z)).length;
     const lis = moje.filter(naLiscieBezTerminu).length;
     const zr = zrob7.filter((z) => z.zrobione_przez === p.id).length;
-    const kr = p.rola === 'doradca' ? kWToku.filter((k) => k.doradca === p.id).length : null;
+    const kr = null; // kredyty od v44 w Kredyty RM
     return `<button class="person${zal ? ' alarm' : ''}" data-panel-osoba="${esc(p.id)}">
       <div class="person-top">${avatar(p.id)}<div><b>${esc(p.imie)}</b><small>${esc(ROLE[p.rola] || '')}</small></div></div>
       <div class="person-nums">
