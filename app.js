@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 45;
+const WERSJA = 46;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -761,8 +761,16 @@ function renderMain() {
       .filter(pasuje)
       .sort((a, b) => (b.zrobione_kiedy || '').localeCompare(a.zrobione_kiedy || ''));
     // każdy dzień osobno: pełna data z dniem tygodnia i wynik planu tego dnia
-    const dni = {};
-    zr.forEach((z) => { const d = tsDzien(z.zrobione_kiedy); (dni[d] = dni[d] || []).push(z); });
+    const dniWszystkie = {};
+    zr.forEach((z) => { const d = tsDzien(z.zrobione_kiedy); (dniWszystkie[d] = dniWszystkie[d] || []).push(z); });
+    // v46 (01.12.2026, propozycja Eli przyjęta przez Rafała): tylko ten i poprzedni tydzień, starsze za przyciskiem;
+    // przy wyszukiwaniu pokazuje wszystko, żeby nic nie umknęło
+    const granica = plusDni(dzis(), -((parseYmd(dzis()).getDay() + 6) % 7) - 7);
+    const pokazStarsze = S.zrStarsze || !!S.szukaj;
+    const dni = Object.fromEntries(Object.entries(dniWszystkie).filter(([d]) => pokazStarsze || !d || d >= granica));
+    const ileStarszych = Object.keys(dniWszystkie).length - Object.keys(dni).length;
+    const starsze = ileStarszych ? `<button class="link-btn zr-starsze" data-zr-starsze="1">Pokaż starsze dni (${ileStarszych})</button>`
+      : S.zrStarsze && !S.szukaj ? '<button class="link-btn zr-starsze" data-zr-starsze="0">Schowaj starsze dni</button>' : '';
     let tydzien = null;
     // dni da się zwijać: dziś domyślnie rozwinięty, starsze zwinięte (wybór pamiętany w przeglądarce)
     const dzisD = dzis();
@@ -789,7 +797,7 @@ function renderMain() {
             <button class="day-right" data-podsum="${d}" title="Podsumowanie dnia">${ocenaZnaczek(d, ktoOceny)}${wynik}<b>${l.length} ✓</b> <span class="day-podsum">📊</span></button></div>`
             + (zw ? '' : zakladkiDnia(d, l, ktoOceny)) + '</div>';
         })();
-    }).join('') || '<div class="empty">Nic jeszcze nie zostało odhaczone w ostatnich 4 miesiącach.</div>';
+    }).join('') + starsze || '<div class="empty">Nic jeszcze nie zostało odhaczone w ostatnich 4 miesiącach.</div>';
     return;
   }
   v.innerHTML = renderGrupy(zakres, moje ? 'Masz czysto. Nowe zadanie dodasz przyciskiem +' : 'Brak otwartych zadań.');
@@ -2512,6 +2520,8 @@ document.addEventListener('click', (e) => {
   if (pl) { e.stopPropagation(); wybierzDate(pl.dataset.planuj); return; }
   const nd = e.target.closest('[data-na-dzien]');
   if (nd) { ustawDzien(nd.dataset.zadanie, nd.dataset.naDzien); return; }
+  const zst = e.target.closest('[data-zr-starsze]');
+  if (zst) { S.zrStarsze = zst.dataset.zrStarsze === '1'; odrysuj(); return; }
   const zww = e.target.closest('[data-zwin-wszystkie]');
   if (zww) {
     const zwin = zww.dataset.zwinWszystkie === '1';

@@ -662,3 +662,4 @@ a.link { color: var(--brand); text-decoration: underline; word-break: break-all;
 .ocena-wiecej > summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 2px 0; }
 .ocena-wiecej[open] > summary { margin-bottom: 4px; }
 .week-sep .day-score { margin-left: 6px; vertical-align: middle; }
+.zr-starsze { display: block; margin: 14px auto 6px; }
