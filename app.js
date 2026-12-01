@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 44;
+const WERSJA = 45;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -777,9 +777,10 @@ function renderMain() {
     v.innerHTML = htmlMiesiacKarta(ktoOceny, 'zrobione') + pasek + Object.entries(dni).map(([d, l]) => {
       const pn = d ? plusDni(d, -((parseYmd(d).getDay() + 6) % 7)) : '';
       const nowyTydzien = pn !== tydzien; tydzien = pn;
+      // v45: plan pokazany tylko, gdy coś zostało niezrobione (100% było zawsze i nic nie mówiło)
       const w = podsumowanieDnia(d, S.filtrOsoba || null);
-      const wynik = w.plan ? `<span class="day-score ${w.procent >= 80 ? 'ok' : w.procent >= 50 ? 'mid' : 'bad'}">plan ${w.zrobionePlan}/${w.plan} · ${w.procent}%</span>` : '';
-      return (nowyTydzien && pn ? `<div class="week-sep">Tydzień od ${parseYmd(pn).getDate()} ${MIESIACE_D[parseYmd(pn).getMonth()]}</div>${htmlOcenaTygodnia(pn, ktoOceny)}${tydzienPodNaglowkiem(pn, ktoTydzien)}` : '')
+      const wynik = w.plan && w.procent < 100 ? `<span class="day-score ${w.procent >= 80 ? 'ok' : w.procent >= 50 ? 'mid' : 'bad'}">plan ${w.procent}%</span>` : '';
+      return (nowyTydzien && pn ? `<div class="week-sep">Tydzień od ${parseYmd(pn).getDate()} ${MIESIACE_D[parseYmd(pn).getMonth()]}${ocenaTygodniaZnaczek(pn, ktoOceny)}</div>${tydzienPodNaglowkiem(pn, ktoTydzien)}` : '')
         + (() => {
           const domZw = d !== dzisD;
           const zw = czyZwiniete('zrobione:' + d, domZw);
@@ -911,18 +912,33 @@ function ocenaOkresu(od, doD, osobaId) {
     porada: problemy.length && problemy[0][1] >= 2 ? ROTA_PORADY[problemy[0][0]] : 'Równy okres, bez powtarzających się problemów. Utrzymaj rytm.' };
 }
 const DNI_KROTKO = ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'];
-function htmlOkres(o, osobaId, z_imieniem, tytul) {
-  const plan = o.plan ? `${Math.round((100 * o.zrPlan) / o.plan)}% (${o.zrPlan}/${o.plan})` : 'brak';
+// v45 (01.12.2026, Rafał: „za dużo informacji, których nie sprawdzam”): na wierzchu ocena, jedna linijka liczb,
+// trend tygodni i porada tylko przy powtarzającym się problemie; siatka dni i najlepszy/najsłabszy dzień schowane w „Szczegóły”
+function htmlOkres(o, osobaId, z_imieniem, tytul, trend) {
+  const plan = o.plan ? `${Math.round((100 * o.zrPlan) / o.plan)}%` : '–';
   const rodzaje = Object.entries(o.wazneRodzaje).map(([k, n]) => `${k} ${n}`).join(', ');
+  const asyst = osoba(osobaId).rola === 'asystentka';
   return `<div class="ocena-dzien">
     <div class="ocena-gora">${z_imieniem ? `${avatar(osobaId, true)} <b>${esc(osoba(osobaId).imie)}</b>` : `<b>${esc(tytul)}</b>`}<span class="ocena-duza ${kolorOceny(o.srednia)}">${liczbaPL(o.srednia)}/10</span></div>
-    <div class="ocena-pasek">${o.dni.map((x) => `<span class="ocena-dzien-chip ${kolorOceny(x.ocena)}" title="${esc(naglowekDnia(x.d))}">${DNI_KROTKO[parseYmd(x.d).getDay()]} ${parseYmd(x.d).getDate()}<b>${x.ocena}</b></span>`).join('')}</div>
-    <div class="ocena-liczby">dni pracy ${o.dni.length} · plan ${plan} · zrobione ${o.zrob} · ok. ${liczbaPL(o.godz)} h${osoba(osobaId).rola === 'asystentka' ? '' : ` · transakcje ${o.wazne}${rodzaje ? ` (${esc(rodzaje)})` : ''} · z klientem ${o.klient}`}</div>
-    <p class="ocena-dobre"><b>✅ Najlepszy dzień:</b> ${esc(naglowekDnia(o.najlepszy.d))}, ${o.najlepszy.ocena}/10${o.najlepszy.dobre[0] ? `. ${esc(o.najlepszy.dobre[0])}` : ''}</p>
-    ${o.najgorszy.d !== o.najlepszy.d ? `<p class="ocena-lepiej"><b>⚠️ Najsłabszy dzień:</b> ${esc(naglowekDnia(o.najgorszy.d))}, ${o.najgorszy.ocena}/10${o.najgorszy.lepiej[0] ? `. ${esc(o.najgorszy.lepiej[0])}` : ''}</p>` : ''}
-    ${o.problemy.length ? `<p class="ocena-lepiej"><b>🔁 Powtarzało się:</b> ${o.problemy.slice(0, 3).map(([k, n]) => `${NAZWY_PROBLEMOW[k]} (${n} ${n === 1 ? 'dzień' : 'dni'})`).join(', ')}</p>` : ''}
-    <p class="tyg-kom">🎯 ${esc(o.porada)}</p>
+    <div class="ocena-liczby">plan ${plan} · zrobione ${o.zrob} · ${liczbaPL(o.godz)} h${asyst ? '' : ` · transakcje ${o.wazne}`}</div>
+    ${trend || ''}
+    ${o.problemy.length && o.problemy[0][1] >= 2 ? `<p class="tyg-kom">🎯 ${esc(o.porada)}</p>` : ''}
+    <details class="ocena-wiecej"><summary>Szczegóły: dni, najlepszy i najsłabszy</summary>
+      <div class="ocena-pasek">${o.dni.map((x) => `<span class="ocena-dzien-chip ${kolorOceny(x.ocena)}" title="${esc(naglowekDnia(x.d))}">${DNI_KROTKO[parseYmd(x.d).getDay()]} ${parseYmd(x.d).getDate()}<b>${x.ocena}</b></span>`).join('')}</div>
+      <div class="ocena-liczby">dni pracy ${o.dni.length}${o.plan ? ` · plan ${o.zrPlan}/${o.plan}` : ''}${asyst ? '' : `${rodzaje ? ` · ${esc(rodzaje)}` : ''} · z klientem ${o.klient}`}</div>
+      <p class="ocena-dobre"><b>✅ Najlepszy:</b> ${esc(naglowekDnia(o.najlepszy.d))}, ${o.najlepszy.ocena}/10</p>
+      ${o.najgorszy.d !== o.najlepszy.d ? `<p class="ocena-lepiej"><b>⚠️ Najsłabszy:</b> ${esc(naglowekDnia(o.najgorszy.d))}, ${o.najgorszy.ocena}/10${o.najgorszy.lepiej[0] ? `. ${esc(o.najgorszy.lepiej[0])}` : ''}</p>` : ''}
+      ${o.problemy.length ? `<p class="ocena-lepiej"><b>🔁 Powtarzało się:</b> ${o.problemy.slice(0, 3).map(([k, n]) => `${NAZWY_PROBLEMOW[k]} (${n} ${n === 1 ? 'dzień' : 'dni'})`).join(', ')}</p>` : ''}
+    </details>
   </div>`;
+}
+// v45: sama ocena tygodnia w nagłówku tygodnia (szczegóły ma podsumowanie miesiąca i podsumowanie dnia)
+function ocenaTygodniaZnaczek(pn, ids) {
+  const nd = plusDni(pn, 6);
+  const l = ids.map((id) => ocenaOkresu(pn, nd, id)).filter(Boolean);
+  if (!l.length) return '';
+  const sr = Math.round((10 * l.reduce((a, o) => a + o.srednia, 0)) / l.length) / 10;
+  return ` <span class="day-score ocena ${kolorOceny(sr)}" title="Średnia ocen dni${nd >= dzis() ? ', do wczoraj' : ''}">⭐ ${liczbaPL(sr)}</span>`;
 }
 function htmlOcenaTygodnia(pn, ids) {
   const nd = plusDni(pn, 6);
@@ -959,10 +975,10 @@ function htmlMiesiac(ids) {
   };
   const tresc = wyniki.map(([id, o]) => {
     const tyg = tygodnie(id);
-    return htmlOkres(o, id, ids.length > 1, nazwa(m)) + (tyg.length > 1 ? `<div class="ocena-tygodnie">Tygodnie: ${tyg.map(([pn, sr]) => `<span class="day-score ${kolorOceny(sr)}">od ${parseYmd(pn).getDate()}.${String(parseYmd(pn).getMonth() + 1).padStart(2, '0')} ${liczbaPL(sr)}</span>`).join(' ')}</div>` : '');
+    const trend = tyg.length > 1 ? `<div class="ocena-tygodnie">Tygodnie: ${tyg.map(([pn, sr]) => `<span class="day-score ${kolorOceny(sr)}" title="od ${parseYmd(pn).getDate()}.${String(parseYmd(pn).getMonth() + 1).padStart(2, '0')}">${liczbaPL(sr)}</span>`).join(' → ')}</div>` : '';
+    return htmlOkres(o, id, ids.length > 1, nazwa(m), trend);
   }).join('');
-  return `${wybor}<div class="card ocena-karta">${tresc || '<div class="empty">Brak zadań w tym miesiącu.</div>'}</div>
-    <p class="hint">Miesiąc z ocen zakończonych dni. Ocenę dnia liczy aplikacja: plan, pilne, ruch w transakcjach, praca z klientem, robota z doskoku i ile godzin zadań było wpisanych.</p>`;
+  return `${wybor}<div class="card ocena-karta">${tresc || '<div class="empty">Brak zadań w tym miesiącu.</div>'}</div>`;
 }
 function htmlMiesiacKarta(ids, gdzie) {
   const zw = czyZwiniete(gdzie + ':miesiac', true);
@@ -992,18 +1008,13 @@ function htmlPanel() {
     const zal = moje.filter((z) => z.termin && z.termin < t).length;
     const dz = moje.filter((z) => z.termin === t).length;
     const ju = moje.filter((z) => z.termin === jutro).length;
-    const zad = moje.filter((z) => !naLiscieBezTerminu(z)).length;
-    const lis = moje.filter(naLiscieBezTerminu).length;
     const zr = zrob7.filter((z) => z.zrobione_przez === p.id).length;
-    const kr = null; // kredyty od v44 w Kredyty RM
     return `<button class="person${zal ? ' alarm' : ''}" data-panel-osoba="${esc(p.id)}">
       <div class="person-top">${avatar(p.id)}<div><b>${esc(p.imie)}</b><small>${esc(ROLE[p.rola] || '')}</small></div></div>
       <div class="person-nums">
         <span><b class="${zal ? 'red' : ''}">${zal}</b>zaległe</span>
         <span><b>${dz}</b>na dziś</span>
         <span><b>${ju}</b>jutro</span>
-        <span><b>${zad}</b>zadania</span>
-        <span><b>${kr != null ? kr : lis}</b>${kr != null ? 'kredyty' : 'na listach'}</span>
         <span><b class="green">${zr}</b>zrobione 7 dni</span>
       </div>
     </button>`;
@@ -1011,18 +1022,19 @@ function htmlPanel() {
 
   const dzisW = podsumowanieDnia(t, null);
   // każda sekcja panelu zwijana kliknięciem w nagłówek, stan pamiętany w przeglądarce
-  const sekcja = (k, tytul, tresc, alert) => {
-    const zw = czyZwiniete('panel:' + k, false);
-    return `<div class="grupa${zw ? ' zwinieta' : ''}"><button class="group-title zwin${alert ? ' alert' : ''}" data-zwin="panel:${k}" data-domyslnie="0" aria-expanded="${!zw}"><span class="strzalka">${zw ? '▸' : '▾'}</span> ${tytul}</button>${zw ? '' : tresc}</div>`;
+  // v45: zwinięte domyślnie to, czego Rafał na co dzień nie sprawdza (klucze z v45, żeby stary stan „rozwinięte” nie wracał)
+  const sekcja = (k, tytul, tresc, alert, domZw) => {
+    const zw = czyZwiniete('panel:' + k, !!domZw);
+    return `<div class="grupa${zw ? ' zwinieta' : ''}"><button class="group-title zwin${alert ? ' alert' : ''}" data-zwin="panel:${k}" data-domyslnie="${domZw ? 1 : 0}" aria-expanded="${!zw}"><span class="strzalka">${zw ? '▸' : '▾'}</span> ${tytul}</button>${zw ? '' : tresc}</div>`;
   };
+  const tydzOsoby = [S.me.id].concat(ROLE_GRUPY.map(([r]) => aktywni().filter((p) => p.rola === r && p.id !== S.me.id).map((p) => p.id)).flat());
   return `
-    ${htmlWyniki()}
-    ${sekcja('miesiac', 'Podsumowanie miesiąca · każda osoba', htmlMiesiac(osobyDoZadan().map((p) => p.id)))}
-    ${sekcja('tydzien', 'Podsumowanie tygodnia · każda osoba', htmlTydzien([S.me.id].concat(ROLE_GRUPY.map(([r]) => aktywni().filter((p) => p.rola === r && p.id !== S.me.id).map((p) => p.id)).flat())))}
-    ${sekcja('zespol', 'Zespół · kliknij osobę, żeby zobaczyć jej zadania', `<div class="people">${kartyOsob || '<div class="empty">Brak osób w zespole.</div>'}</div>
-    <button class="link-btn" data-idz="settings">Zarządzaj zespołem: role, usuwanie osób</button>`)}
     ${zalegle.length ? sekcja('zalegle', `Zaległe w zespole · ${zalegle.length}`, zalegle.sort(poPriorytecie).map((z) => karta(z)).join(''), true) : ''}
     ${pilne.length ? sekcja('pilne', `Pilne otwarte · ${pilne.length}`, pilne.sort(sortuj).map((z) => karta(z)).join('')) : ''}
+    ${sekcja('zespol', 'Zespół', `<div class="people">${kartyOsob || '<div class="empty">Brak osób w zespole.</div>'}</div>`)}
+    ${sekcja('miesiac', '📅 Miesiąc · ocena każdej osoby', htmlMiesiac(osobyDoZadan().map((p) => p.id)))}
+    ${sekcja('tydzien45', '📊 Tydzień · podsumowanie', htmlTydzien(tydzOsoby), false, true)}
+    ${sekcja('wyniki45', '📈 Wykonanie planu i efektywność', htmlWyniki(), false, true)}
 `;
 }
 
@@ -1774,7 +1786,7 @@ function htmlWyniki() {
         <select data-wyn-kwartal-rok>${lata.map((y) => `<option${(S.wynKwartalRok || rokTeraz) === y ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
       <label>Rok <select data-wyn-rok>${lata.map((y) => `<option${(S.wynRok || rokTeraz) === y ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
     </div>`;
-  return `<div class="card wyniki"><div class="card-title">Wykonanie planu (zadania z terminem)</div>
+  return `<div class="card wyniki">
     ${wybory}
     <div class="wyniki-scroll">
     <div class="wynik-row head"><span></span>${okresy.map(([n]) => `<span>${esc(n)}</span>`).join('')}</div>
@@ -1784,7 +1796,6 @@ function htmlWyniki() {
         <span class="wynik-kto">${nazwa}</span>${okresy.map(([, od, doD]) => { const w = wynikOkresu(od, doD, id); return `<span class="wynik-pct">${kom(w)}${pasek(w)}</span>`; }).join('')}</button>`;
     }).join('')}
     </div>
-    <p class="hint">Procent = zrobione z zaplanowanych. Dni bez zadań się nie liczą (–), przyszłe dni też nie, a dzisiejsze zadania wchodzą do dłuższych okresów po odhaczeniu albo po końcu dnia. Kliknij wiersz, żeby zobaczyć podsumowanie dnia tej osoby.</p>
     ${htmlEfektywnosc(osoby, okresy)}</div>`;
 }
 // efektywność: czy zrobione mieściło się w terminie i ile roboty szło poza planem (zrobione bez terminu)
@@ -1822,8 +1833,7 @@ function htmlEfektywnosc(osoby, okresy) {
     <div class="wyniki-scroll">
     <div class="wynik-row head"><span></span><span>W terminie · 7 dni</span><span>W terminie · ${esc(nM)}</span><span>Z planu · 7 dni</span><span>Z planu · ${esc(nM)}</span></div>
     ${wiersze}</div>
-    ${wniosek ? `<p class="tyg-kom">💬 ${esc(wniosek)}</p>` : ''}
-    <p class="hint">W terminie = zrobione najpóźniej w dniu terminu. Z planu = jaka część zrobionych zadań miała termin; reszta to robota spoza planu. Przesunięty termin liczy się od nowej daty.</p>`;
+    ${wniosek ? `<p class="tyg-kom">💬 ${esc(wniosek)}</p>` : ''}`;
 }
 function pokazPodsumowanie(d, osobaId) {
   // konkretna osoba z panelu; bez wskazania: menedżer widzi zespół, reszta siebie

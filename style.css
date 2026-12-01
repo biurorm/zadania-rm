@@ -657,3 +657,8 @@ a.link { color: var(--brand); text-decoration: underline; word-break: break-all;
 .task.cykl { border-left-color: #7c3aed; background: #f5f0ff; border-color: #e4d8fb; }
 .task.cykl.zalegle { border-left-color: #7c3aed; }
 .task.cykl .check { border-color: #7c3aed; }
+/* v45: schowane szczegóły okresu (siatka dni, najlepszy/najsłabszy) */
+.ocena-wiecej { margin: 4px 0 2px; }
+.ocena-wiecej > summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 2px 0; }
+.ocena-wiecej[open] > summary { margin-bottom: 4px; }
+.week-sep .day-score { margin-left: 6px; vertical-align: middle; }
