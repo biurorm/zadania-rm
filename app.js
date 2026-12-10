@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 47;
+const WERSJA = 48;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -169,11 +169,16 @@ function supabaseStore(cfg) {
       const { data, error } = await sb.from('profile').select('*').order('imie');
       blad(error); return data;
     },
-    async zadania() {
+    async zadania(pelne) {
       // Supabase oddaje najwyżej 1000 wierszy na zapytanie (limit(3000) tego nie omija), więc przy ponad 1000
       // zadań część, zwykle te najnowsze, nie przychodziła i świeżo dodane znikało po odświeżeniu (10.12.2026).
       // Teraz osobno otwarte i zrobione z 120 dni, każde stronami po 1000, w stałej kolejności po id.
-      const od = new Date(Date.now() - 120 * 86400000).toISOString();
+      // v48 (10.12.2026, propozycja Eli przyjęta przez Rafała): na start zrobione tylko od 1. dnia poprzedniego
+      // miesiąca minus tydzień (tyle potrzebuje karta miesiąca i dwa tygodnie w Zrobione); pełne 120 dni dociągane
+      // dopiero przy „Pokaż starsze dni”, wyborze starszego miesiąca albo wyszukiwaniu
+      const t0 = new Date();
+      const od = pelne ? new Date(Date.now() - 120 * 86400000).toISOString()
+        : new Date(t0.getFullYear(), t0.getMonth() - 1, 1 - 7).toISOString();
       const wszystko = async (filtr) => {
         const wynik = [];
         for (let s = 0; ; s += 1000) {
@@ -478,7 +483,7 @@ function baner(msg) { const b = $('#banner'); b.textContent = msg || ''; b.style
 // ---------- DANE ----------
 async function wczytajDane() {
   try {
-    const [osoby, zadania, kredyty, listy] = await Promise.all([store.osoby(), store.zadania(), store.kredyty(), store.listy()]);
+    const [osoby, zadania, kredyty, listy] = await Promise.all([store.osoby(), store.zadania(S.zadaniaPelne), store.kredyty(), store.listy()]);
     S.osoby = osoby; S.zadania = zadania; S.kredyty = kredyty; S.listy = listy; S.offline = false;
     await wczytajPodsumowania();
     if (!store.demo) try { localStorage.setItem(CACHE_KEY, JSON.stringify({ osoby, zadania, kredyty, listy, kiedy: Date.now() })); } catch (e) { /* brak miejsca */ }
@@ -490,6 +495,12 @@ async function wczytajDane() {
     S.offline = true;
     baner(navigator.onLine ? 'Nie udało się pobrać danych: ' + e.message : 'Brak zasięgu. Widzisz ostatnio pobrany stan, zmiany zapiszesz po powrocie sieci.');
   }
+}
+// v48: starsze zrobione (do 120 dni) dociągane raz, dopiero gdy są potrzebne
+async function dociagnijStarsze() {
+  if (S.zadaniaPelne || store.demo) return;
+  S.zadaniaPelne = true;
+  await odswiez();
 }
 async function odswiez() {
   await wczytajDane();
@@ -2505,7 +2516,7 @@ document.addEventListener('change', (e) => {
   const y = e.target.closest('[data-gantt-rok]');
   if (y) { const k = parseYmd(S.ganttKotwica || dzis()); S.ganttKotwica = ymd(new Date(Number(y.value), k.getMonth(), 1)); renderMain(); }
 });
-$('#szukaj').addEventListener('input', (e) => { S.szukaj = e.target.value.trim(); renderMain(); });
+$('#szukaj').addEventListener('input', (e) => { S.szukaj = e.target.value.trim(); renderMain(); if (S.szukaj) dociagnijStarsze(); });
 document.addEventListener('click', (e) => {
   if (e.target.closest('a[href]')) return; // link w zadaniu: przeglądarka otwiera go sama
   if (Date.now() - ostatniePrzeciagniecie < 400) return; // puszczenie po przeciągnięciu to nie kliknięcie
@@ -2535,7 +2546,7 @@ document.addEventListener('click', (e) => {
   const nd = e.target.closest('[data-na-dzien]');
   if (nd) { ustawDzien(nd.dataset.zadanie, nd.dataset.naDzien); return; }
   const zst = e.target.closest('[data-zr-starsze]');
-  if (zst) { S.zrStarsze = zst.dataset.zrStarsze === '1'; odrysuj(); return; }
+  if (zst) { S.zrStarsze = zst.dataset.zrStarsze === '1'; odrysuj(); if (S.zrStarsze) dociagnijStarsze(); return; }
   const zww = e.target.closest('[data-zwin-wszystkie]');
   if (zww) {
     const zwin = zww.dataset.zwinWszystkie === '1';
@@ -2548,7 +2559,7 @@ document.addEventListener('click', (e) => {
   const dt_ = e.target.closest('[data-dzien-tab]');
   if (dt_) { const [d, t] = dt_.dataset.dzienTab.split('|'); S.dzienTab[d] = t; odrysuj(); return; }
   const mw = e.target.closest('[data-miesiac-wybor]');
-  if (mw) { S.miesiacOceny = mw.dataset.miesiacWybor; odrysuj(); return; }
+  if (mw) { S.miesiacOceny = mw.dataset.miesiacWybor; odrysuj(); if (S.miesiacOceny < miesiaceOceny()[1]) dociagnijStarsze(); return; }
   const zw = e.target.closest('[data-zwin]');
   if (zw) { przelaczGrupe(zw.dataset.zwin, zw.dataset.domyslnie === '1'); odrysuj(); return; }
   const g = e.target.closest('[data-gcal]');
