@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 46;
+const WERSJA = 47;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -170,10 +170,24 @@ function supabaseStore(cfg) {
       blad(error); return data;
     },
     async zadania() {
+      // Supabase oddaje najwyżej 1000 wierszy na zapytanie (limit(3000) tego nie omija), więc przy ponad 1000
+      // zadań część, zwykle te najnowsze, nie przychodziła i świeżo dodane znikało po odświeżeniu (10.12.2026).
+      // Teraz osobno otwarte i zrobione z 120 dni, każde stronami po 1000, w stałej kolejności po id.
       const od = new Date(Date.now() - 120 * 86400000).toISOString();
-      const { data, error } = await sb.from('zadania').select('*')
-        .or(`status.neq.zrobione,zrobione_kiedy.gte.${od}`).limit(3000);
-      blad(error); return data;
+      const wszystko = async (filtr) => {
+        const wynik = [];
+        for (let s = 0; ; s += 1000) {
+          const { data, error } = await filtr(sb.from('zadania').select('*')).order('id').range(s, s + 999);
+          blad(error);
+          wynik.push(...data);
+          if (data.length < 1000) return wynik;
+        }
+      };
+      const [otwarte, zrobione] = await Promise.all([
+        wszystko((q) => q.neq('status', 'zrobione')),
+        wszystko((q) => q.eq('status', 'zrobione').gte('zrobione_kiedy', od))
+      ]);
+      return otwarte.concat(zrobione);
     },
     async listy() {
       const { data, error } = await sb.from('listy').select('*').order('kolejnosc').order('utworzono');
