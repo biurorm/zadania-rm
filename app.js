@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 49;
+const WERSJA = 50;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -260,8 +260,9 @@ function supabaseStore(cfg) {
       const { error } = await sb.storage.from('zalaczniki').upload(sciezka, blob, { contentType: typ, upsert: false });
       blad(error);
     },
-    async linkPliku(sciezka) {
-      const { data, error } = await sb.storage.from('zalaczniki').createSignedUrl(sciezka, 3600);
+    async linkPliku(sciezka, nazwa) {
+      // pliki nie-obrazy (Word, PDF) pobierają się pod oryginalną nazwą
+      const { data, error } = await sb.storage.from('zalaczniki').createSignedUrl(sciezka, 3600, nazwa ? { download: nazwa } : undefined);
       blad(error); return data.signedUrl;
     },
     async usunPlik(sciezka) { const { error } = await sb.storage.from('zalaczniki').remove([sciezka]); blad(error); },
@@ -2183,10 +2184,10 @@ function htmlWpisy(l) {
 
 // ---------- ZAŁĄCZNIKI (zdjęcia, skany, PDF) ----------
 const linkiPlikow = new Map(); // ścieżka -> { url, do }
-async function linkPliku(sciezka) {
+async function linkPliku(sciezka, nazwa) {
   const c = linkiPlikow.get(sciezka);
   if (c && c.do > Date.now()) return c.url;
-  const url = await store.linkPliku(sciezka);
+  const url = await store.linkPliku(sciezka, nazwa);
   linkiPlikow.set(sciezka, { url, do: Date.now() + 50 * 60000 });
   return url;
 }
@@ -2203,7 +2204,7 @@ const ikonaPliku = (typ) => (/word/.test(typ || '') ? '📝' : '📄');
 function htmlZalaczniki(z) {
   const l = z.zalaczniki || [];
   return `<div class="card"><div class="card-title">Załączniki · ${l.length}</div>
-    ${l.length ? `<div class="zal-grid">${l.map((a, i) => `<div class="zal" data-zal-otworz="${esc(a.sciezka)}" title="${esc(a.nazwa)}">
+    ${l.length ? `<div class="zal-grid">${l.map((a, i) => `<div class="zal" data-zal-otworz="${esc(a.sciezka)}"${/word/.test(a.typ || '') ? ` data-zal-nazwa="${esc(a.nazwa)}"` : ''} title="${esc(a.nazwa)}">
         ${(a.typ || '').startsWith('image/') ? `<img data-zal-img="${esc(a.sciezka)}" alt="${esc(a.nazwa)}">` : `<span class="zal-pdf">${ikonaPliku(a.typ)}</span>`}
         <small>${a.skan ? 'skan · ' : ''}${esc(a.nazwa)}</small>
         ${a.kto === S.me.id || jestemAdminem() ? `<button class="zal-x" data-zal-usun="${i}" aria-label="Usuń załącznik">✕</button>` : ''}
@@ -2542,7 +2543,7 @@ document.addEventListener('click', (e) => {
   const zu = e.target.closest('[data-zal-usun]');
   if (zu) { e.stopPropagation(); usunZalacznik(S.otwarte, Number(zu.dataset.zalUsun)); return; }
   const zo = e.target.closest('[data-zal-otworz]');
-  if (zo) { const okno = window.open('', '_blank'); linkPliku(zo.dataset.zalOtworz).then((u) => { if (okno) okno.location = u; else location.href = u; }).catch((er) => { if (okno) okno.close(); toast(er.message); }); return; }
+  if (zo) { const okno = window.open('', '_blank'); linkPliku(zo.dataset.zalOtworz, zo.dataset.zalNazwa).then((u) => { if (okno) okno.location = u; else location.href = u; }).catch((er) => { if (okno) okno.close(); toast(er.message); }); return; }
   const gd = e.target.closest('[data-gantt-dzien]');
   if (gd) { S.ganttDzien = gd.dataset.ganttDzien; renderMain(); return; }
   const od = e.target.closest('[data-okno-dzien]');
