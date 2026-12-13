@@ -4,7 +4,7 @@
 'use strict';
 
 // numer wersji widoczny w zielonym pasku; podbijać razem z app.js?v= w index.html i CACHE w sw.js
-const WERSJA = 48;
+const WERSJA = 49;
 
 // adres z linku z maila (zmiana hasła) zapamiętany, zanim Supabase go wyczyści
 const LINK_HASLA = location.hash + '&' + location.search;
@@ -2190,19 +2190,29 @@ async function linkPliku(sciezka) {
   linkiPlikow.set(sciezka, { url, do: Date.now() + 50 * 60000 });
   return url;
 }
+// Word od v49 (13.12.2026); bucket zalaczniki musi mieć te typy w allowed_mime_types (setup-dodatki.sql)
+const AKCEPT_PLIKI = 'image/*,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+function typPliku(plik) {
+  const n = (plik.name || '').toLowerCase();
+  if (n.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (n.endsWith('.doc')) return 'application/msword';
+  if (n.endsWith('.pdf')) return 'application/pdf';
+  return plik.type || 'application/pdf';
+}
+const ikonaPliku = (typ) => (/word/.test(typ || '') ? '📝' : '📄');
 function htmlZalaczniki(z) {
   const l = z.zalaczniki || [];
   return `<div class="card"><div class="card-title">Załączniki · ${l.length}</div>
     ${l.length ? `<div class="zal-grid">${l.map((a, i) => `<div class="zal" data-zal-otworz="${esc(a.sciezka)}" title="${esc(a.nazwa)}">
-        ${(a.typ || '').startsWith('image/') ? `<img data-zal-img="${esc(a.sciezka)}" alt="${esc(a.nazwa)}">` : '<span class="zal-pdf">📄</span>'}
+        ${(a.typ || '').startsWith('image/') ? `<img data-zal-img="${esc(a.sciezka)}" alt="${esc(a.nazwa)}">` : `<span class="zal-pdf">${ikonaPliku(a.typ)}</span>`}
         <small>${a.skan ? 'skan · ' : ''}${esc(a.nazwa)}</small>
         ${a.kto === S.me.id || jestemAdminem() ? `<button class="zal-x" data-zal-usun="${i}" aria-label="Usuń załącznik">✕</button>` : ''}
-      </div>`).join('')}</div>` : '<p class="hint">Zrób zdjęcie, wybierz kilka z galerii, zeskanuj dokument albo dołącz PDF.</p>'}
+      </div>`).join('')}</div>` : '<p class="hint">Zrób zdjęcie, wybierz kilka z galerii, zeskanuj dokument albo dołącz PDF lub plik Word.</p>'}
     <div class="zal-przyciski">
       <label class="btn-ghost">📷 Aparat<input type="file" accept="image/*" capture="environment" data-zal-dodaj="foto" hidden></label>
       <label class="btn-ghost">🖼️ Z galerii<input type="file" accept="image/*" multiple data-zal-dodaj="galeria" hidden></label>
       <label class="btn-ghost">📄 Skan dokumentu<input type="file" accept="image/*" capture="environment" data-zal-dodaj="skan" hidden></label>
-      <label class="btn-ghost">📎 Plik / PDF<input type="file" accept="image/*,application/pdf" multiple data-zal-dodaj="plik" hidden></label>
+      <label class="btn-ghost">📎 Plik (PDF, Word)<input type="file" accept="${AKCEPT_PLIKI}" multiple data-zal-dodaj="plik" hidden></label>
     </div></div>`;
 }
 async function zaladujMiniatury(el) {
@@ -2212,7 +2222,7 @@ async function zaladujMiniatury(el) {
 }
 // zdjęcie: zmniejszenie do 1800 px (oszczędza miejsce); skan: czarno-białe i kontrastowe, jak z kserokopiarki
 async function przygotujPlik(plik, skan) {
-  if (!(plik.type || '').startsWith('image/')) return { blob: plik, typ: plik.type || 'application/pdf', nazwa: plik.name || 'plik.pdf' };
+  if (!(plik.type || '').startsWith('image/')) return { blob: plik, typ: typPliku(plik), nazwa: plik.name || 'plik.pdf' };
   try {
     const img = await new Promise((ok, nie) => { const i = new Image(); i.onload = () => ok(i); i.onerror = nie; i.src = URL.createObjectURL(plik); });
     const k = Math.min(1, 1800 / Math.max(img.width, img.height));
@@ -2396,13 +2406,13 @@ $('#task-form').addEventListener('click', (e) => {
 $('#f-termin').addEventListener('change', rysujFormChipy);
 // zdjęcia w formularzu: czekają w pamięci i wysyłają się po zapisaniu zadania
 function rysujFormZdjecia() {
-  (S.formPodglady || []).forEach((u) => URL.revokeObjectURL(u));
-  S.formPodglady = (S.formPliki || []).map((f) => URL.createObjectURL(f));
+  (S.formPodglady || []).forEach((u) => u && URL.revokeObjectURL(u));
+  S.formPodglady = (S.formPliki || []).map((f) => ((f.type || '').startsWith('image/') ? URL.createObjectURL(f) : ''));
   const n = S.formPliki.length;
   $('#f-zdjecia').innerHTML = n ? `<div class="zal-grid">${S.formPliki.map((f, i) => `<div class="zal">
-      <img src="${S.formPodglady[i]}" alt="${esc(f.name || 'zdjęcie')}"><small>${esc(f.name || 'zdjęcie')}</small>
+      ${S.formPodglady[i] ? `<img src="${S.formPodglady[i]}" alt="${esc(f.name || 'zdjęcie')}">` : `<span class="zal-pdf">${ikonaPliku(typPliku(f))}</span>`}<small>${esc(f.name || 'zdjęcie')}</small>
       <button type="button" class="zal-x" data-f-zdjecie-usun="${i}" aria-label="Usuń zdjęcie">✕</button></div>`).join('')}</div>
-      <p class="hint">${n === 1 ? '1 zdjęcie wyśle się' : `${n} ${[2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'zdjęcia wyślą' : 'zdjęć wyśle'} się`} po zapisaniu zadania.</p>` : '';
+      <p class="hint">${n === 1 ? '1 plik wyśle się' : `${n} ${[2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'pliki wyślą' : 'plików wyśle'} się`} po zapisaniu zadania.</p>` : '';
 }
 $('#f-zdjecia').addEventListener('click', (e) => {
   const b = e.target.closest('[data-f-zdjecie-usun]');
@@ -2476,7 +2486,7 @@ $('#task-form').addEventListener('submit', async (e) => {
     cofnij();
     odswiez();
     if (pliki.length) {
-      if (niewidoczne) toast('Zdjęć nie dodano: zadanie menedżera jest dla Ciebie niewidoczne');
+      if (niewidoczne) toast('Plików nie dodano: zadanie menedżera jest dla Ciebie niewidoczne');
       else dodajZalaczniki(zapisane.id, pliki, false).then(odswiez);
     }
   } catch (err) {
